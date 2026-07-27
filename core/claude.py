@@ -1,30 +1,60 @@
-import os
-from typing import Optional
-
 from anthropic import Anthropic
+from anthropic.types import Message
 
 
 class Claude:
-    def __init__(self, model: str, api_key: Optional[str] = None):
-        self.model = model or os.getenv("CLAUDE_MODEL", "")
-        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY", "")
-        self.client = Anthropic(api_key=self.api_key) if self.api_key else None
+    def __init__(self, model: str):
+        self.client = Anthropic()
+        self.model = model
 
-    def complete(self, prompt: str) -> str:
-        if not self.client:
-            raise RuntimeError("ANTHROPIC_API_KEY is not configured")
+    def add_user_message(self, messages: list, message):
+        user_message = {
+            "role": "user",
+            "content": message.content if isinstance(message, Message) else message,
+        }
+        messages.append(user_message)
 
-        response = self.client.messages.create(
-            model=self.model,
-            max_tokens=1024,
-            messages=[{"role": "user", "content": prompt}],
+    def add_assistant_message(self, messages: list, message):
+        assistant_message = {
+            "role": "assistant",
+            "content": message.content if isinstance(message, Message) else message,
+        }
+        messages.append(assistant_message)
+
+    def text_from_message(self, message: Message):
+        return "\n".join(
+            [block.text for block in message.content if block.type == "text"]
         )
 
-        if not response.content:
-            return ""
+    def chat(
+        self,
+        messages,
+        system=None,
+        temperature=1.0,
+        stop_sequences=[],
+        tools=None,
+        thinking=False,
+        thinking_budget=1024,
+    ) -> Message:
+        params = {
+            "model": self.model,
+            "max_tokens": 8000,
+            "messages": messages,
+            "temperature": temperature,
+            "stop_sequences": stop_sequences,
+        }
 
-        return "".join(
-            getattr(block, "text", "")
-            for block in response.content
-            if getattr(block, "text", None)
-        )
+        if thinking:
+            params["thinking"] = {
+                "type": "enabled",
+                "budget_tokens": thinking_budget,
+            }
+
+        if tools:
+            params["tools"] = tools
+
+        if system:
+            params["system"] = system
+
+        message = self.client.messages.create(**params)
+        return message
